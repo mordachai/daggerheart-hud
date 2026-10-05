@@ -3,7 +3,7 @@
 // through the 2.9.2 action API:
 //   - a specific action  -> item.system.actions.get(id).use(event)
 //   - "use this item"     -> item.use(event)          (prompts when >1 action)
-//   - a weapon attack     -> weapon.system.attack.use(event)
+//   - a weapon attack     -> weapon.use(event)  (attack + extra actions; prompts when >1)
 //   - the unarmed attack  -> actor.system.attack.use(event)
 // The DOM event is passed straight through: shift/alt/ctrl on it skip the system's
 // configuration dialog (baseAction.applyKeybindings). See docs/daggerheart-system-api.md §2.
@@ -224,9 +224,11 @@ export async function useWeapon(app, btn, { secondary = false } = {}, event) {
     }
     if (!item) return void ui.notifications?.warn(secondary ? "No secondary weapon found" : "No primary weapon found");
 
+    // item.use mirrors the sheet: weapon actionsList = [attack, ...extra actions], and
+    // with more than one it opens the system's ActionSelectionDialog (shift skips it).
+    if (item.use) return await item.use(event ?? {});
     const attack = item.system?.attack;
     if (attack?.use) return await attack.use(event ?? {});
-    if (item.use)    return await item.use(event ?? {});
     item.sheet?.render(true, { focus: true });
     ui.notifications?.info("Open the weapon and click Attack");
   } catch (err) {
