@@ -89,8 +89,15 @@ export function weaponMeta(weapon) {
 
   const rid = atk.range;
   const rangeCfg = CONFIG?.DH?.GENERAL?.range?.[rid];
-  const range = String(rangeCfg?.short ?? "").toUpperCase();
+  // Compact letters from the system's own range code (`shortKey`: "m", "vc", "c",
+  // "f", "vf", "s") -> "M", "VC", "C", "F", "VF", "S". Language-independent and
+  // never a raw i18n key; the spelled-out, localized name stays in the tooltip.
   const rangeLabel = loc(rangeCfg?.label);
+  const range = String(
+    rangeCfg?.shortKey
+      || rangeLabel.split(/\s+/).filter(Boolean).map((w) => w[0]).join("")
+      || rid || ""
+  ).toUpperCase();
 
   let damage = "";
   try {

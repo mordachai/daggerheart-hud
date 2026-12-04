@@ -141,14 +141,27 @@ await enrichedDualityRoll({
 }, event);
 ```
 
-`[[/dr ...]]` / `[[/fr ...]]` are **text enrichers** (`enrichers/_module.mjs`), not chat slash
-commands. The old HUD does `ui.chat.processMessage("/dr trait=agility")`, which posts a literal chat
-line that then enriches into a *button* the user must click — indirect. Prefer `actor.rollTrait`.
+`[[/dr ...]]` / `[[/fr ...]]` are **text enrichers** (`enrichers/_module.mjs`) *and* `/dr` / `/fr`
+are entries in the system ChatLog's `CHAT_COMMANDS`. Only `ui.chat.processMessage("/dr ...")` runs
+the command (it calls `enrichedDualityRoll`, i.e. rolls immediately); `ChatMessage.create({ content:
+"/dr ..." })` just posts the literal text. For trait rolls prefer `actor.rollTrait`.
 
 ### Generic rolls
 
-`actor.diceRoll(config)` → `rollClass.build(config)`. `config.roll` accepts `{ trait, type,
-difficulty, advantage, lite }`.
+`actor.diceRoll(config)` → `rollClass.build(config)` → returns the `MoveContext` (or `undefined` if
+the dialog was cancelled). `config.roll` accepts `{ trait, type, difficulty, advantage, lite }`.
+
+**Resource spending changed in 2.13.0.** `diceRoll` now calls `config.spendResources()` itself
+(dialog costs + duality Hope/Fear/crit-Stress updates) and sets `config.flags.resourcesSpent = true`.
+Up to 2.12.x it spent nothing: the character sheet added `result.costs` (enabled, negated) to
+`result.resourceUpdates` and called `updateResources()` after `rollTrait`. `ResourceUpdateMap` is not
+cleared after it is applied, so calling `updateResources()` again on 2.13 double-applies. The HUD
+handles both through `system/actor.mjs` `settleRollResources(result)` (no-op when
+`flags.resourcesSpent`).
+
+**Companions:** call `companion.diceRoll(...)`, not `partner.diceRoll(...)`. The `MoveContext`
+constructor swaps the partner in as `actor` and keeps the companion as `context.companion`, which the
+roll dialog uses to list the *companion's* experiences.
 
 ---
 

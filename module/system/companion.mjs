@@ -5,17 +5,18 @@
 //
 // The two things unique to companions:
 //   - the "Action Roll": the linked partner rolls duality using their own
-//     spellcast trait. Mirrors the system's private DhCompanionSheet.#actionRoll
-//     (build/daggerheart.js ~L27573-27589) — `diceRoll` is a public Actor method,
-//     so calling it on the partner is a legitimate delegation, not reimplemented
-//     roll math. That sheet method also calls `this.consumeResource(result?.costs)`
-//     afterwards, but that's sheet-instance state and moot here: this specific
-//     roll config carries no `cost`.
+//     spellcast trait. Mirrors the system's private CompanionSheet.#actionRoll:
+//     `companion.diceRoll(...)` (public Actor method; the system's MoveContext
+//     redirects the roll to the partner and keeps the companion for its
+//     experiences). Costs / Hope-Fear updates go through settleRollResources
+//     (system/actor.mjs), which skips them on 2.13+ where diceRoll spends itself.
 //   - sending an experience to chat: companion experiences are narrative bonuses
 //     applied to the partner's roll, not something the companion rolls itself, so
 //     the companion sheet posts a static chat card instead (DHBaseActorSheet.
 //     #sendExpToChat, ~L15709-15741, a private sheet method — reusing the
 //     system's own chat template is the closest available delegation).
+
+import { settleRollResources } from "./actor.mjs";
 
 /** The linked partner Actor (the character this companion belongs to), or null. */
 export function getPartner(actor) {
@@ -51,8 +52,11 @@ export async function useCompanionActionRoll(actor, event) {
       },
       hasRoll: true
     };
-    const result = await partner.diceRoll(config);
-    await result?.resourceUpdates?.updateResources?.();
+    // Roll on the COMPANION, like the system sheet: MoveContext swaps the partner in
+    // as the roller but keeps `companion`, so the dialog offers the companion's
+    // experiences (rolling on the partner offered the character's instead).
+    const result = await actor.diceRoll(config);
+    await settleRollResources(result);
     return result;
   } catch (err) {
     console.error("[DHUD] Companion action roll failed", err);

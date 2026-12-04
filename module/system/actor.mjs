@@ -4,11 +4,34 @@
 // chat text, which only produced a button the user then had to click.
 // See docs/daggerheart-system-api.md §3.
 
+/**
+ * Apply a finished roll's resource changes (dialog costs such as an experience's
+ * Hope, plus the duality Hope/Fear/crit-Stress updates) only when the system has
+ * not already done it.
+ *   - system >= 2.13.0: `actor.diceRoll` calls `MoveContext.spendResources()` and
+ *     sets `flags.resourcesSpent`. Calling `updateResources()` again would apply
+ *     everything twice: `ResourceUpdateMap` is not cleared after it is applied.
+ *   - system <= 2.12.x: `diceRoll` spends nothing; the character sheet did this
+ *     by hand after `rollTrait` (the same costs -> addResources -> updateResources).
+ */
+export async function settleRollResources(result) {
+  if (!result || result.flags?.resourcesSpent) return;
+  const updates = result.resourceUpdates;
+  if (!updates?.updateResources) return;
+  const costs = (result.costs ?? [])
+    .filter((c) => c.enabled)
+    .map((c) => ({ ...c, value: -c.value }));
+  updates.addResources?.(costs);
+  await updates.updateResources();
+}
+
 /** Roll a trait (duality) or a reaction roll for that trait. */
 export async function rollTrait(actor, traitKey, { reaction = false } = {}) {
   if (!actor || !traitKey) return;
   try {
-    return await actor.rollTrait(traitKey, reaction ? { actionType: "reaction" } : {});
+    const result = await actor.rollTrait(traitKey, reaction ? { actionType: "reaction" } : {});
+    await settleRollResources(result);
+    return result;
   } catch (err) {
     console.error("[DHUD] Trait roll failed", err);
     ui.notifications?.error("Trait roll failed (see console)");

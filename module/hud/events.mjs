@@ -252,7 +252,7 @@ export function attachHudEvents(app) {
       const formula = inlineBtn.dataset.formula;
       if (formula) {
         const speaker = ChatMessage.getSpeaker({ actor: app.actor });
-        const roll = await (new Roll(formula)).roll({ async: true });
+        const roll = await (new Roll(formula)).roll();
         await roll.toMessage({ speaker, flavor: `${app.actor.name}: ${formula}` });
       }
       return;
@@ -264,7 +264,9 @@ export function attachHudEvents(app) {
       ev.preventDefault(); ev.stopPropagation();
       const params = dualityBtn.dataset.params || "";
       const speaker = ChatMessage.getSpeaker({ actor: app.actor });
-      await ChatMessage.create({ speaker, content: `/dr ${params}` });
+      // `/dr` is a ChatLog.CHAT_COMMANDS entry of the system: only processMessage
+      // parses it. ChatMessage.create would post the literal text "/dr ...".
+      await ui.chat.processMessage(`/dr ${params}`, { speaker });
       return;
     }
 
