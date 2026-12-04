@@ -31,6 +31,19 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The released manifest must download THIS version's zip (Foundry stores one
+      # manifest per version). `manifest` keeps pointing at releases/latest so
+      # installed copies still find updates.
+      - name: Pin download URL to this version
+        if: steps.check_tag.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.get_version.outputs.version }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          jq --arg dl "$REPO_URL/releases/download/v$VERSION/module.zip" '.download = $dl' module.json > module.tmp.json
+          mv module.tmp.json module.json
+          jq -r '.download' module.json
+
       - name: Create Release Archive
         if: steps.check_tag.outputs.exists == 'false'
         run: |
@@ -49,3 +62,40 @@ jobs:
           artifacts: 'dist/module.zip,dist/module.json'
           body: "Release for version ${{ steps.get_version.outputs.version }}"
           makeLatest: true
+
+      # Publish the version on foundryvtt.com via the Package Release API.
+      # Needs the repo secret FOUNDRY_PACKAGE_TOKEN (package edit page on foundryvtt.com).
+      - name: Publish to Foundry VTT
+        if: steps.check_tag.outputs.exists == 'false'
+        env:
+          FOUNDRY_PACKAGE_TOKEN: ${{ secrets.FOUNDRY_PACKAGE_TOKEN }}
+          VERSION: ${{ steps.get_version.outputs.version }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          if [ -z "$FOUNDRY_PACKAGE_TOKEN" ]; then
+            echo "::error::FOUNDRY_PACKAGE_TOKEN secret is not set"
+            exit 1
+          fi
+
+          PAYLOAD=$(jq -n \
+            --arg id "$(jq -r .id module.json)" \
+            --arg version "$VERSION" \
+            --arg manifest "$REPO_URL/releases/download/v$VERSION/module.json" \
+            --arg notes "$REPO_URL/releases/tag/v$VERSION" \
+            --arg minimum "$(jq -r '.compatibility.minimum // ""' module.json)" \
+            --arg verified "$(jq -r '.compatibility.verified // ""' module.json)" \
+            --arg maximum "$(jq -r '.compatibility.maximum // ""' module.json)" \
+            '{id: $id, "dry-run": false, release: {version: $version, manifest: $manifest, notes: $notes,
+              compatibility: {minimum: $minimum, verified: $verified, maximum: $maximum}}}')
+          echo "$PAYLOAD"
+
+          RESPONSE=$(curl -sS -X POST "https://foundryvtt.com/_api/packages/release_version/" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: $FOUNDRY_PACKAGE_TOKEN" \
+            -d "$PAYLOAD")
+          echo "$RESPONSE"
+
+          if [ "$(echo "$RESPONSE" | jq -r '.status // empty')" != "success" ]; then
+            echo "::error::Foundry package release failed"
+            exit 1
+          fi
